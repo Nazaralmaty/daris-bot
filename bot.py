@@ -60,6 +60,8 @@ with lock:
     CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, kind TEXT,
         ok INTEGER, secs REAL, cost REAL, info TEXT, ts REAL);
     """)
+    if "kb_cleared" not in [r[1] for r in db.execute("PRAGMA table_info(users)")]:
+        db.execute("ALTER TABLE users ADD COLUMN kb_cleared INTEGER DEFAULT 0")
     db.commit()
 
 
@@ -405,14 +407,21 @@ def on_message(m):
     if not q("SELECT 1 FROM users WHERE id=?", (uid,), one=True):
         q("INSERT INTO users(id,name,created) VALUES(?,?,?)", (uid, m["from"].get("first_name", ""), time.time()))
         event(uid, "new_user")
+    # @stroicalckz_bot used to be a calculator with a reply keyboard («Бетон», «Краска»…); Telegram keeps
+    # it in the chat until the bot removes it, so the first contact and every /start send remove_keyboard.
+    first = not q("SELECT kb_cleared FROM users WHERE id=?", (uid,), one=True)["kb_cleared"]
+    if first:
+        q("UPDATE users SET kb_cleared=1 WHERE id=?", (uid,))
+    if first or (m.get("text") or "").strip().split("@")[0].lower() == "/start":
+        tg("sendMessage", chat_id=chat, text=T.START, parse_mode="HTML", reply_markup={"remove_keyboard": True})
+        if "document" not in m:
+            return
     if "document" in m:
         return on_document(chat, uid, m["document"])
     text = (m.get("text") or "").strip()
     if not text:
         return send(chat, T.NOT_PDF)
     cmd = text.split()[0].split("@")[0].lower()
-    if cmd == "/start":
-        return send(chat, T.START)
     if cmd == "/help":
         return send(chat, T.HELP)
     if cmd == "/files":
@@ -441,6 +450,8 @@ def on_callback(cb):
     uid, chat = cb["from"]["id"], cb["message"]["chat"]["id"]
     action, _, arg = cb.get("data", "").partition(":")
     arg = int(arg) if arg.isdigit() else None
+    if action not in ("rev", "rquiz", "use", "sum", "quiz", "ask"):  # a button left from the old calculator bot
+        return tg("sendMessage", chat_id=chat, text=T.START, parse_mode="HTML", reply_markup={"remove_keyboard": True})
     if action == "rev":
         return do_review(chat, uid, arg)
     if action == "rquiz":
