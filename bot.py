@@ -482,6 +482,7 @@ def handle(update):
 
 
 def set_commands():
+    tg("setMyName", name=os.environ.get("BOT_NAME", "Дәріс — емтиханға дайындық"))
     tg("setMyCommands", commands=[
         {"command": "files", "description": "Менің файлдарым"},
         {"command": "summary", "description": "Конспект"},
